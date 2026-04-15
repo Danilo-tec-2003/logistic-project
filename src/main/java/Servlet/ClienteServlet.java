@@ -13,6 +13,22 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.List;
 
+/**
+ * Controlador (Servlet) para a entidade Cliente.
+
+ * 1. Gerenciamento de Ações (GET): Utiliza o parâmetro 'action' para alternar entre
+ * listagem, carregamento de formulário de edição e comandos de exclusão.
+ * 2. Segurança na Listagem: Antes de encaminhar para o JSP, popula o atributo
+ * 'bloqueadoParaExclusao' consultando o DAO para proteger a integridade referencial.
+ * 3. Encaminhamento de Dados (RequestDispatcher): Usa 'forward' para manter os
+ * objetos na requisição, permitindo que mensagens de erro e dados preenchidos
+ * retornem ao formulário em caso de falha.
+ * 4. Normalização de Entrada (POST): Trata conversões de tipos (String para Integer/Long)
+ * com blocos try-catch para evitar que erros de digitação derrubem o servidor.
+ * 5. Redirecionamento (Post-Redirect-Get): Após o sucesso, utiliza 'sendRedirect'
+ * para limpar o cache da requisição e evitar envios duplicados ao atualizar a página.
+ */
+
 @WebServlet("/cliente-servlet")
 public class ClienteServlet extends HttpServlet {
 
@@ -46,6 +62,11 @@ public class ClienteServlet extends HttpServlet {
             }
 
             List<Cliente> lista = clienteDAO.listarClientes();
+
+            for (Cliente c : lista) {
+                c.setBloqueadoParaExclusao(clienteDAO.possuiEntregasPendentes(c.getIdCliente()));
+            }
+
             request.setAttribute("listarCliente", lista);
             RequestDispatcher dispatcher = request.getRequestDispatcher("/lista-clientes.jsp");
             dispatcher.forward(request, response);
@@ -61,7 +82,6 @@ public class ClienteServlet extends HttpServlet {
         request.setCharacterEncoding("UTF-8");
 
         String idStr = request.getParameter("idCliente");
-        String codigoCliente = request.getParameter("codigoCliente");
         String nome = request.getParameter("nome");
         String documento = request.getParameter("documento");
         String estado = request.getParameter("estado");
@@ -69,6 +89,7 @@ public class ClienteServlet extends HttpServlet {
         String bairro = request.getParameter("bairro");
         String rua = request.getParameter("rua");
         String numeroCasaStr = request.getParameter("numeroCasa");
+        String cep = request.getParameter("cep");
 
         // TRATAMENTO DE ERRO: Se vier vazio, considera 0
         int numeroCasa = 0;
@@ -82,14 +103,14 @@ public class ClienteServlet extends HttpServlet {
 
 
         Cliente cliente = new Cliente(
-                codigoCliente,
                 nome,
                 documento,
                 estado,
                 cidade,
                 bairro,
                 rua,
-                numeroCasa
+                numeroCasa,
+                cep
         );
 
         if (idStr != null && !idStr.isEmpty()) {
@@ -99,11 +120,10 @@ public class ClienteServlet extends HttpServlet {
         try {
             ClienteBO clienteBO = new ClienteBO();
             clienteBO.salvar(cliente);
-
-            response.sendRedirect(request.getContextPath() + "/cliente-servlet");
+            response.sendRedirect(request.getContextPath() + "/cliente-servlet?status=sucesso");
 
         } catch (Exception e) {
-
+            response.sendRedirect(request.getContextPath() + "/form-cliente.jsp?status=erro");
             request.setAttribute("erroMsg", e.getMessage());
             request.setAttribute("cliente", cliente);
 

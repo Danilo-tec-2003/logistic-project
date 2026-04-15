@@ -1,9 +1,24 @@
 package BO;
 
+import DAO.ClienteDAO;
 import DAO.EntregaDAO;
+import DAO.ProdutoDAO;
+import Model.Cliente;
 import Model.Entrega;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+
+/**
+ * Camada de Negócio (Business Object) para Entregas e Logística.
+ * 1. Validação Logística: Impede datas retroativas (entrega antes do envio) e veda
+ * envios para o mesmo endereço/pessoa (Remetente = Destinatário).
+ * 2. Inteligência de Estoque: No 'Update', calcula a diferença de
+ * quantidade e valida se há saldo disponível antes de autorizar a alteração.
+ * 3. Imutabilidade de Status: Protege registros 'REALIZADOS' ou 'CANCELADOS' contra
+ * edições acidentais, preservando o histórico auditável.
+ * 4. Consistência na Deleção: Garante que, ao excluir uma entrega pendente,
+ * os itens retornem automaticamente ao estoque (Devolução de Inventário).
+ */
 
 public class EntregaBO {
 
@@ -41,17 +56,49 @@ public class EntregaBO {
             entrega.setStatus("PENDENTE");
         }
 
+        ClienteDAO clienteDAO = new ClienteDAO();
+        Cliente remetente = clienteDAO.buscarPorId(entrega.getIdRemetente());
+        Cliente destinatario = clienteDAO.buscarPorId(entrega.getIdDestinatario());
+
+        if (remetente != null && destinatario != null) {
+            boolean mesmoEndereco = remetente.getCep().equals(destinatario.getCep()) &&
+                                    remetente.getNumeroCasa() == destinatario.getNumeroCasa();
+            if (mesmoEndereco) {
+                throw new Exception("Erro: O endereço do Destinatário não pode ser igual ao do Remetente!");
+            }
+        }
+
+        if (entrega.getStatus() == null || entrega.getStatus().isEmpty()) {
+            entrega.setStatus("PENDENTE");
+        }
+
+
         try {
-
             if (entrega.getIdEntrega() != null && entrega.getIdEntrega() > 0) {
+                Entrega antiga = entregaDAO.buscarPorId(entrega.getIdEntrega());
 
-                Entrega entregaNoBanco = entregaDAO.buscarPorId(entrega.getIdEntrega());
-                if (entregaNoBanco != null) {
-                    if ("REALIZADA".equals(entregaNoBanco.getStatus()) || "CANCELADA".equals(entregaNoBanco.getStatus())) {
-                        throw new Exception("Erro: Não é permitido alterar uma entrega finalizada (" + entregaNoBanco.getStatus() + ").");
+                if (antiga != null) {
+                    if ("REALIZADA".equals(antiga.getStatus()) || "CANCELADA".equals(antiga.getStatus())) {
+                        throw new Exception("Erro: Não é permitido alterar uma entrega finalizada.");
+                    }
+
+                    // CENÁRIO: Mudança de Quantidade (Inteligência de Estoque)
+                    // Se a nova qtd é 2 e a antiga era 1, a diferença é 1.
+                    int diferenca = entrega.getQtdPedida() - antiga.getQtdPedida();
+
+                    if (diferenca != 0) {
+                        // Se for aumento (diferença positiva), checa se tem no estoque
+                        if (diferenca > 0) {
+                            ProdutoDAO produtoDAO = new ProdutoDAO();
+                            Model.Produto p = produtoDAO.buscarPorId(entrega.getIdProduto());
+                            if (p.getQuantidade() < diferenca) {
+                                throw new Exception("Estoque insuficiente! Você precisa de mais " + diferenca + " unidade(s), mas só há " + p.getQuantidade() + " disponível.");
+                            }
+                        }
+                        // Sincroniza o estoque no banco
+                        entregaDAO.ajustarQuantidadeEstoque(entrega.getIdProduto(), diferenca);
                     }
                 }
-
                 entregaDAO.editarEntrega(entrega);
 
             } else {
@@ -59,24 +106,22 @@ public class EntregaBO {
             }
 
         } catch (RuntimeException e) {
-            String mensagemErro = e.getMessage().toLowerCase();
-
-            if (mensagemErro.contains("duplicate key") || mensagemErro.contains("unique constraint")) {
-
-                if (mensagemErro.contains("codigo_pedido")) {
-                    throw new Exception("Erro: Já existe uma entrega cadastrada com este Código de Pedido (" + entrega.getCodigoPedido() + ").");
-                }
+            String msg = e.getMessage().toLowerCase();
+            if (msg.contains("codigo_pedido")) {
+                throw new Exception("Erro: Já existe uma entrega com este Código de Rastreio.");
             }
-
-            throw new Exception("Erro interno ao salvar entrega: " + e.getMessage());
+            throw new Exception("Erro interno ao salvar: " + e.getMessage());
         }
     }
 
     public void deletar(Long id) throws Exception {
         Entrega entregaNoBanco = entregaDAO.buscarPorId(id);
-        if (entregaNoBanco != null && "REALIZADA".equals(entregaNoBanco.getStatus())) {
+        if (entregaNoBanco == null) throw new Exception("Entrega não encontrada.");
+
+        if ("REALIZADA".equals(entregaNoBanco.getStatus())) {
             throw new Exception("Erro: Não é permitido excluir uma entrega REALIZADA.");
         }
-        entregaDAO.deletarEntrega(id);
+
+        entregaDAO.deletarEntregaComDevolucao(id);
     }
 }

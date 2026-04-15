@@ -3,7 +3,6 @@
 <%@ page import="Model.Cliente" %>
 
 <%
-    // Recupera a lista enviada pelo ClienteServlet
     List<Cliente> lista = (List<Cliente>) request.getAttribute("listarCliente");
 %>
 
@@ -12,6 +11,10 @@
 <head>
     <meta charset="UTF-8">
     <title>Lista de Clientes</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+
     <style>
         body { font-family: Arial, sans-serif; padding: 20px; }
         h1 { color: #333; }
@@ -39,7 +42,6 @@
 
 <table>
     <tr>
-        <th>ID</th>
         <th>Cód. Cliente</th>
         <th>Nome</th>
         <th>Tipo</th>
@@ -47,7 +49,7 @@
         <th>Estado</th>
         <th>Cidade</th>
         <th>Rua</th>
-        <th>Nº</th>
+        <th>Nº para residência</th>
         <th>Editar</th>
         <th>Excluir</th>
     </tr>
@@ -55,7 +57,7 @@
     <% if (lista != null && !lista.isEmpty()) {
            for (Cliente c : lista) { %>
         <tr>
-            <td><%= c.getIdCliente() %></td>
+
             <td><%= c.getCodigoCliente() %></td>
             <td><%= c.getNome() %></td>
 
@@ -74,20 +76,63 @@
             </td>
 
             <td>
-                <a href="<%= request.getContextPath() %>/cliente-servlet?action=delete&id=<%= c.getIdCliente() %>"
-                   onclick="return confirm('Deseja realmente excluir este cliente?');">
-                   Excluir
-                </a>
+                <% if (c.isBloqueadoParaExclusao()) { %>
+                    <span style="color: #999; cursor: not-allowed;" title="Bloqueado: Este cliente possui entregas pendentes">
+                        🔒 Bloqueado
+                    </span>
+                <% } else { %>
+                    <a href="#"
+                       class="btn-excluir"
+                       data-id="<%= c.getIdCliente() %>"
+                       data-nome="<%= c.getNome() %>"
+                       style="color: #cc0000;">
+                       Excluir
+                    </a>
+                <% } %>
             </td>
 
         </tr>
     <%   }
        } else { %>
         <tr>
-            <td colspan="11">Nenhum cliente registrado.</td>
+            <td colspan="10">Nenhum cliente registrado.</td>
         </tr>
     <% } %>
 </table>
 
+<script>
+$(document).ready(function() {
+    $('.btn-excluir').on('click', function(e) {
+        e.preventDefault();
+
+        const id = $(this).data('id');
+        const nome = $(this).data('nome');
+
+        Swal.fire({
+            title: 'Confirmar exclusão',
+            text: "Deseja realmente excluir o cliente " + nome + "?",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#3085d6',
+            confirmButtonText: 'Sim, excluir!',
+            cancelButtonText: 'Cancelar',
+            reverseButtons: true
+        }).then((result) => {
+            if (result.isConfirmed) {
+                Swal.fire({
+                    title: "Deletado!",
+                    text: "Cliente Deletado da Base de Dados.",
+                    icon: "success",
+                    confirmButtonText: "Ok"
+                }).then(() => {
+                    window.location.href = '<%= request.getContextPath() %>/cliente-servlet?action=delete&id=' + id;
+                });
+            }
+        });
+    });
+});
+</script>
+<%@ include file="alerta_toast.jsp" %>
 </body>
 </html>
